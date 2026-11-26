@@ -1,0 +1,2081 @@
+{
+  "name": "Nature Risk Company Screen (MVP)",
+  "nodes": [
+    {
+      "parameters": {
+        "jsCode": "// Extract data from webhook body\nconst body = $input.item.json.body;\n\nreturn {\n  json: {\n    id: body.id,\n    batch_id: body.batch_id || body.Batch_ID,\n    company_name: body.company_name || body.Company_Name,\n    company_website: body.company_website || body.Company_Website,\n    company_hq: body.company_hq || body.Company_HQ,\n    investor_name: body.investor_name || body.Investor_Name\n  }\n};"
+      },
+      "id": "8681e8a2-6cda-49da-bcbd-a9cc1ef85047",
+      "name": "Extract Variables",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1184,
+        -64
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "model": "gpt-4o",
+        "prompt": {
+          "messages": [
+            {
+              "role": "system",
+              "content": "[Prompt removed from the public copy. The README describes what this step does.]"
+            },
+            {
+              "content": "[Prompt removed from the public copy. The README describes what this step does.]"
+            }
+          ]
+        },
+        "options": {
+          "maxTokens": 50,
+          "temperature": 0.2
+        },
+        "requestOptions": {}
+      },
+      "id": "1a70383c-4df1-403b-8616-70d806569d8d",
+      "name": "GPT: Region Lookup",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1,
+      "position": [
+        -336,
+        -48
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "numberInputs": 3,
+        "options": {}
+      },
+      "id": "bc373225-f812-426e-abbf-e6ec0e58a923",
+      "name": "Merge GPT Results",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        -48,
+        -64
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Pull data directly from each GPT node\nconst sectorData = $('Sector Tag').first().json;\nconst regionData = $('GPT: Region Lookup').first().json;\nconst hicData = $('HIC Tag').first().json;\n\n// Extract sector name - Full Perplexity response format\nlet sectorName = '';\nif (Array.isArray(sectorData)) {\n  sectorName = sectorData[0]?.choices?.[0]?.message?.content?.trim() || '';\n} else if (sectorData.choices && Array.isArray(sectorData.choices)) {\n  sectorName = sectorData.choices[0]?.message?.content?.trim() || '';\n}\n\n// Extract region name - Choice object format (different structure!)\nlet regionName = '';\nif (regionData.message && regionData.message.content) {\n  // Region has message directly at top level\n  regionName = regionData.message.content.trim();\n} else if (Array.isArray(regionData)) {\n  regionName = regionData[0]?.choices?.[0]?.message?.content?.trim() || '';\n} else if (regionData.choices && Array.isArray(regionData.choices)) {\n  regionName = regionData.choices[0]?.message?.content?.trim() || '';\n}\n\n// Extract HIC commodities - Full Perplexity response format\nlet hicRaw = '[]';\nif (Array.isArray(hicData)) {\n  hicRaw = hicData[0]?.choices?.[0]?.message?.content?.trim() || '[]';\n} else if (hicData.choices && Array.isArray(hicData.choices)) {\n  hicRaw = hicData.choices[0]?.message?.content?.trim() || '[]';\n}\n\n// Parse HIC commodities\nlet hicCommodities = [];\ntry {\n  // Strip markdown code blocks if present\n  hicRaw = hicRaw.replace(/```json\\n?/g, '').replace(/```\\n?/g, '').trim();\n  hicCommodities = JSON.parse(hicRaw);\n  if (!Array.isArray(hicCommodities)) {\n    hicCommodities = [];\n  }\n} catch (e) {\n  console.error('Failed to parse HIC commodities:', e);\n  console.error('Raw HIC data:', hicRaw);\n  hicCommodities = [];\n}\n\n// Map sector name to sector ID - CHANGED: IDs now lowercase to match database\nconst sectorMapping = [\n  { \"sector\": \"Agriculture, forestry and fishing\", \"id\": \"agrff\" },\n  { \"sector\": \"Manufacturing\", \"id\": \"manuf\" },\n  { \"sector\": \"Electricity, gas, steam and air conditioning supply\", \"id\": \"egsac\" },\n  { \"sector\": \"Transportation and storage\", \"id\": \"trans\" },\n  { \"sector\": \"Administrative and support service activities\", \"id\": \"admss\" },\n  { \"sector\": \"Mining and quarrying\", \"id\": \"minqu\" },\n  { \"sector\": \"Water supply; sewerage, waste management and remediation activities\", \"id\": \"wsswr\" },\n  { \"sector\": \"Construction\", \"id\": \"const\" },\n  { \"sector\": \"Wholesale and retail trade; repair of motor vehicles and motorcycles\", \"id\": \"wrtrm\" },\n  { \"sector\": \"Accommodation and food service activities\", \"id\": \"acfod\" },\n  { \"sector\": \"Information and communication\", \"id\": \"incom\" },\n  { \"sector\": \"Financial and insurance activities\", \"id\": \"finin\" },\n  { \"sector\": \"Real estate activities\", \"id\": \"reale\" },\n  { \"sector\": \"Professional, scientific and technical activities\", \"id\": \"prost\" },\n  { \"sector\": \"Public administration and defence; compulsory social security\", \"id\": \"padcs\" },\n  { \"sector\": \"Education\", \"id\": \"educa\" },\n  { \"sector\": \"Human health and social work activities\", \"id\": \"heaso\" },\n  { \"sector\": \"Arts, entertainment and recreation\", \"id\": \"arten\" },\n  { \"sector\": \"Other service activities\", \"id\": \"othse\" },\n  { \"sector\": \"Activities of households as employers; undifferentiated goods- and services-producing activities of households for own use\", \"id\": \"house\" },\n  { \"sector\": \"Activities of extraterritorial organizations and bodies\", \"id\": \"extor\" }\n];\n\nconst sectorMatch = sectorMapping.find(s => s.sector.toLowerCase() === sectorName.toLowerCase());\nconst sectorId = sectorMatch ? sectorMatch.id : null;\n\n// Add debugging\nconsole.log('Sector name from GPT:', sectorName);\nconsole.log('Matched sector_id:', sectorId);\n\n// Filter EUDR commodities\nconst eudrMapping = {\n  \"Timber\": [\"Timber / roundwood (incl. its derivatives)\", \"Pulp, cellulosics, paper, paperboard, cardboard, tissue (derived from timber/roundwood)\"],\n  \"Palm Oil\": [\"Oil palm\"],\n  \"Soy\": [\"Soybean\"],\n  \"Cattle\": [\"Cattle (incl. its derivatives)\", \"Beef (derived from Cattle)\", \"Leather\", \"Dairy (derived from Cattle)\"],\n  \"Cocoa\": [\"Cocoa\"],\n  \"Coffee\": [\"Coffee (bean)\"],\n  \"Rubber\": [\"Rubber (Natural)\"]\n};\n\nconst eudrCommodities = [];\nfor (const [eudrName, hicVariants] of Object.entries(eudrMapping)) {\n  for (const commodity of hicCommodities) {\n    if (hicVariants.some(variant => commodity.toLowerCase().includes(variant.toLowerCase()))) {\n      if (!eudrCommodities.includes(eudrName)) {\n        eudrCommodities.push(eudrName);\n      }\n    }\n  }\n}\n\n// Get original input data\nconst originalData = $('Extract Variables').first().json;\n\n// Return result\nreturn {\n  json: {\n    ...originalData,\n    tag_sector: sectorName,\n    sector_id: sectorId,\n    regulation_region: regionName,\n    hic_commodities: hicCommodities,\n    eudr_commodities: eudrCommodities\n  }\n};"
+      },
+      "id": "6db43c4a-8851-4cc7-9d17-ee59af7b33ba",
+      "name": "Process Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        144,
+        -48
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://YOUR-PROJECT-REF.supabase.co/functions/v1/get-activity-prompts?sector_id={{ $json.sector_id.toLowerCase() }}",
+        "options": {}
+      },
+      "id": "aa277221-db1c-4aeb-8e8a-84fa3d02cd90",
+      "name": "Fetch Activity Prompts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        336,
+        -48
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse activity tagging output - FIXED path for Perplexity response\nconst inputData = $input.item.json;\n\n// Handle both possible Perplexity response structures\nlet activityOutput = '';\nif (inputData.choices && Array.isArray(inputData.choices)) {\n  // Array format from Perplexity API\n  activityOutput = inputData.choices[0]?.message?.content?.trim() || '';\n} else if (inputData.message && inputData.message.content) {\n  // Direct message format\n  activityOutput = inputData.message.content.trim();\n} else {\n  console.error('Could not find activity output in input data:', JSON.stringify(inputData, null, 2));\n  activityOutput = '';\n}\n\nconsole.log('Activity output:', activityOutput);\n\nconst lines = activityOutput.split('\\n').filter(l => l.trim());\n\nconst activities = {\n  tag_group1_direct: null,\n  tag_group2_direct: null,\n  tag_group3_direct: null,\n  tag_group4_direct: null,\n  tag_group5_direct: null,\n  tag_group6_indirect: null,\n  tag_group7_indirect: null,\n  tag_group8_indirect: null,\n  tag_group9_indirect: null,\n  tag_group10_indirect: null\n};\n\nfor (const line of lines) {\n  const match = line.match(/^(Tag_Group\\d+_(Direct|Indirect))(?::\\s*(.+))?$/i);\n  if (match) {\n    const tagKey = match[1].toLowerCase().replace(/_/g, '_');\n    const activity = match[3] || null;\n    activities[tagKey] = activity;\n    console.log(`Parsed ${tagKey}:`, activity);\n  }\n}\n\n// Get previous data\nconst previousData = $('Process Results').first().json;\nconst hicCommodities = previousData.hic_commodities || [];\nconst eudrCommodities = previousData.eudr_commodities || [];\n\n// Build final payload\nconst payload = {\n  id: previousData.id,\n  tag_sector: previousData.tag_sector,\n  sector_id: previousData.sector_id,\n  regulation_region: previousData.regulation_region,\n  ...activities\n};\n\n// Add HIC commodities (up to 10)\nfor (let i = 0; i < 10; i++) {\n  payload[`hic_${i + 1}`] = hicCommodities[i] || null;\n}\n\n// Add EUDR commodities (up to 5)\nfor (let i = 0; i < 5; i++) {\n  payload[`commodity_regulation_${i + 1}`] = eudrCommodities[i] || null;\n}\n\npayload.status = 'completed';\n\nconsole.log('Final payload:', JSON.stringify(payload, null, 2));\n\nreturn { json: payload };"
+      },
+      "id": "233e8c7f-b0bb-48e1-817a-ac7e8ebfc62d",
+      "name": "Build Final Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        -48
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR-PROJECT-REF.supabase.co/functions/v1/n8n-webhook",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-api-key",
+              "value": "YOUR_BACKEND_API_KEY"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "id": "e278439e-1828-4336-9c63-1b1a2dadbe94",
+      "name": "Update Master Table",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1088,
+        -48
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lovable-trigger",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -1344,
+        -64
+      ],
+      "id": "7b615371-73df-44b0-be97-dc3faf6f8380",
+      "name": "Webhook"
+    },
+    {
+      "parameters": {
+        "messages": {
+          "message": [
+            {
+              "content": "[Prompt removed from the public copy. The README describes what this step does.]",
+              "role": "system"
+            },
+            {
+              "content": "[Prompt removed from the public copy. The README describes what this step does.]"
+            }
+          ]
+        },
+        "options": {},
+        "requestOptions": {}
+      },
+      "type": "n8n-nodes-base.perplexity",
+      "typeVersion": 1,
+      "position": [
+        -336,
+        160
+      ],
+      "id": "ce040e5e-5539-4913-ab7a-a080bfe768d1",
+      "name": "HIC Tag",
+      "credentials": {
+        "perplexityApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Perplexity account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "messages": {
+          "message": [
+            {
+              "content": "[Prompt removed from the public copy. The README describes what this step does.]",
+              "role": "system"
+            },
+            {
+              "content": "[Prompt removed from the public copy. The README describes what this step does.]"
+            }
+          ]
+        },
+        "options": {},
+        "requestOptions": {}
+      },
+      "type": "n8n-nodes-base.perplexity",
+      "typeVersion": 1,
+      "position": [
+        688,
+        -48
+      ],
+      "id": "b978f180-2866-4ddc-8fff-5514e1f97372",
+      "name": "Activity Tags",
+      "credentials": {
+        "perplexityApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Perplexity account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const fetchedData = $input.first().json;\n\nlet promptData = {};\ntry {\n  promptData = JSON.parse(fetchedData.prompt);\n} catch (e) {\n  console.error('Failed to parse prompt:', e);\n  promptData = { activities_list: [] };\n}\n\nreturn {\n  json: {\n    sector_id: fetchedData.sector_id,\n    activities_list: promptData.activities_list || []\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        512,
+        -48
+      ],
+      "id": "cf9c90e3-3439-4213-86a5-260b79ccc8e2",
+      "name": "Parse Prompt"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get the payload that was sent to master table\nconst payload = $('Build Final Payload').first().json;\n\n// Extract all tag_group activities\nconst activities = [\n  payload.tag_group1_direct,\n  payload.tag_group2_direct,\n  payload.tag_group3_direct,\n  payload.tag_group4_direct,\n  payload.tag_group5_direct,\n  payload.tag_group6_indirect,\n  payload.tag_group7_indirect,\n  payload.tag_group8_indirect,\n  payload.tag_group9_indirect,\n  payload.tag_group10_indirect\n].filter(activity => activity !== null && activity !== undefined && activity.trim() !== '');\n\nconsole.log('Activities to score:', activities);\n\n// Return for next node\nreturn [{\n  json: {\n    record_id: payload.id,\n    activities: activities,\n    activity_count: activities.length\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1312,
+        -240
+      ],
+      "id": "4d081b9d-b387-4eb2-a799-5f0da57aba9c",
+      "name": "Extract activities for physical score"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "dependency",
+          "mode": "name"
+        },
+        "options": {
+          "dataLocationOnSheet": {
+            "values": {
+              "rangeDefinition": "specifyRangeA1",
+              "range": "A:K"
+            }
+          },
+          "outputFormatting": {
+            "values": {
+              "general": "UNFORMATTED_VALUE",
+              "date": "FORMATTED_STRING"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1488,
+        -240
+      ],
+      "id": "f4f65f9c-c32c-465b-86cb-104b811920d5",
+      "name": "Load google sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get activities to look up\nconst activitiesData = $('Extract activities for physical score').first().json;\nconst activitiesToScore = activitiesData.activities || [];\nconst recordId = activitiesData.record_id;\n\n// Get lookup data\nconst sheetData = $('Load google sheet').all().map(item => item.json);\n\nconsole.log(`Processing ${activitiesToScore.length} activities against ${sheetData.length} rows`);\n\n// FILTER OUT HEADER ROWS - Data starts from row 4 (row_number >= 4)\nconst dataRows = sheetData.filter(row => row.row_number >= 4);\n\nconsole.log(`Filtered to ${dataRows.length} data rows (excluding headers)`);\n\n// MAP TO CORRECT COLUMN NAMES - UPDATED with correct display names\nconst columnMapping = {\n  'Water supply': 'col_4',                      // Water usage → Water supply\n  'Water purification': 'WATER',                // Water pollution → Water purification\n  'Water flow regulation': 'col_5',             \n  'Soil quality regulation': 'col_8',           // Soil quality → Soil quality regulation\n  'Soil and sediment retention': 'col_7',       // Soil and sediment → Soil and sediment retention\n  'Solid waste remediation': 'SOIL',            // Solid waste → Solid waste remediation\n  'Genetic material': 'col_10',      \n  'Biological control': 'BIODIVERSITY',\n  'Pollination': 'col_11'\n};\n\n// Helper function\nfunction normalizeActivity(str) {\n  if (!str) return '';\n  return str.toLowerCase()\n    .trim()\n    .replace(/[^\\w\\s]/g, '')\n    .replace(/\\s+/g, ' ');\n}\n\n// Process each activity\nconst scoredActivities = [];\nconst unmatchedActivities = [];\n\nfor (const activity of activitiesToScore) {\n  const normalizedActivity = normalizeActivity(activity);\n  console.log(`\\n=== Looking up: \"${activity}\" ===`);\n  \n  let matchedRow = null;\n  \n  // Strategy 1: Exact match - Activity is in col_2\n  matchedRow = dataRows.find(row => {\n    const sheetActivity = row.col_2 || '';\n    return normalizeActivity(sheetActivity) === normalizedActivity;\n  });\n  \n  // Strategy 2: Partial match\n  if (!matchedRow) {\n    matchedRow = dataRows.find(row => {\n      const sheetActivity = normalizeActivity(row.col_2 || '');\n      return sheetActivity.includes(normalizedActivity) || \n             normalizedActivity.includes(sheetActivity);\n    });\n  }\n  \n  // Strategy 3: Keyword match\n  if (!matchedRow && normalizedActivity.split(' ').length > 2) {\n    const keywords = normalizedActivity.split(' ').filter(word => word.length > 3);\n    matchedRow = dataRows.find(row => {\n      const sheetActivity = normalizeActivity(row.col_2 || '');\n      return keywords.some(keyword => sheetActivity.includes(keyword));\n    });\n  }\n  \n  if (matchedRow) {\n    console.log(`✓ Matched to: \"${matchedRow.col_2}\"`);\n    \n    // Extract scores using correct column mapping\n    const scores = {};\n    Object.entries(columnMapping).forEach(([displayName, colName]) => {\n      const value = matchedRow[colName];\n      const parsedValue = parseInt(value) || 0;\n      scores[displayName] = parsedValue;\n      console.log(`  ${displayName} (${colName}) = ${value} → ${parsedValue}`);\n    });\n    \n    scoredActivities.push({\n      activity: activity,\n      matched_to: matchedRow.col_2,\n      sector: matchedRow.col_1,\n      ...scores\n    });\n  } else {\n    unmatchedActivities.push(activity);\n    console.log(`✗ No match found`);\n  }\n}\n\nconsole.log(`\\nResults: ${scoredActivities.length} matched, ${unmatchedActivities.length} unmatched`);\n\nif (unmatchedActivities.length > 0) {\n  console.log('Unmatched activities:', unmatchedActivities);\n}\n\nif (scoredActivities.length === 0) {\n  return [{\n    json: {\n      record_id: recordId,\n      error: 'No activities were matched',\n      unmatched: unmatchedActivities,\n      sample_sheet_activities: dataRows.slice(0, 10).map(r => r.col_2)\n    }\n  }];\n}\n\nreturn scoredActivities.map(item => ({ \n  json: { \n    record_id: recordId,\n    ...item \n  }\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        -240
+      ],
+      "id": "800d9160-019d-4639-be66-525d099bdfc6",
+      "name": "Match activities and extract scores"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get all scored activities\nconst scoredItems = $input.all().map(item => item.json);\n\nif (scoredItems.length === 0) {\n  return [{\n    json: {\n      record_id: null,\n      error: 'No activities were matched',\n      column_averages: {},\n      sum_of_averages: 0\n    }\n  }];\n}\n\nconst recordId = scoredItems[0].record_id;\n\n// Define columns to average - UPDATED with correct names\nconst scoreColumns = [\n  'Water supply',                    // Was: 'Water usage'\n  'Water purification',              // Was: 'Water pollution'\n  'Water flow regulation',\n  'Soil quality regulation',         // Was: 'Soil quality'\n  'Soil and sediment retention',     // Was: 'Soil and sediment'\n  'Solid waste remediation',         // Was: 'Solid waste'\n  'Genetic material',\n  'Biological control',\n  'Pollination'\n];\n\n// Calculate averages for each column\nconst columnAverages = {};\nconst columnSums = {};\nconst count = scoredItems.length;\n\n// Initialize sums\nscoreColumns.forEach(column => {\n  columnSums[column] = 0;\n});\n\n// Sum up all scores\nscoredItems.forEach(item => {\n  scoreColumns.forEach(column => {\n    columnSums[column] += (item[column] || 0);\n  });\n});\n\n// Calculate averages\nscoreColumns.forEach(column => {\n  columnAverages[column] = columnSums[column] / count;\n});\n\n// Sum all averages\nconst sumOfAverages = Object.values(columnAverages).reduce((sum, avg) => sum + avg, 0);\n\n// Create detailed breakdown\nconst breakdown = {\n  record_id: recordId,\n  activities_scored: count,\n  column_averages: columnAverages,\n  sum_of_averages: sumOfAverages,\n  rounded_sum: Math.round(sumOfAverages * 100) / 100,\n  detailed_breakdown: scoredItems.map(item => ({\n    activity: item.activity,\n    matched_to: item.matched_to,\n    sector: item.sector,\n    scores: scoreColumns.reduce((obj, col) => {\n      obj[col] = item[col];\n      return obj;\n    }, {})\n  }))\n};\n\nconsole.log('Column Averages:', JSON.stringify(columnAverages, null, 2));\nconsole.log('Sum of Averages:', sumOfAverages);\n\nreturn [{ json: breakdown }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1872,
+        -240
+      ],
+      "id": "70071846-d671-4729-b3ed-2acd673c4d31",
+      "name": "Calculate column averages"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get the calculation results\nconst results = $input.first().json;\n\n// Create formatted output similar to your screenshot\nconst formattedTable = {\n  record_id: results.record_id,\n  summary: {\n    activities_scored: results.activities_scored,\n    total_score: results.rounded_sum\n  },\n  scores_by_column: {},\n  activities_detail: []\n};\n\n// Format column averages\nObject.entries(results.column_averages).forEach(([column, average]) => {\n  formattedTable.scores_by_column[column] = {\n    average: Math.round(average * 100) / 100,\n    column_sum_contribution: Math.round(average * 100) / 100\n  };\n});\n\n// Format activities detail\nresults.detailed_breakdown.forEach(item => {\n  formattedTable.activities_detail.push({\n    activity: item.activity,\n    matched_to: item.matched_to,\n    sector: item.sector,\n    scores: item.scores\n  });\n});\n\n// Create a readable summary text with correct column names\nconst summaryText = `\nEnvironmental Impact Scoring Results\n=====================================\nRecord ID: ${results.record_id}\nActivities Scored: ${results.activities_scored}\n\nColumn Averages:\n${Object.entries(results.column_averages).map(([col, avg]) => \n  `  ${col}: ${Math.round(avg * 100) / 100}`\n).join('\\n')}\n\nTotal Score (Sum of Averages): ${results.rounded_sum}\n`;\n\nformattedTable.summary_text = summaryText;\n\nconsole.log(summaryText);\n\nreturn [{ json: formattedTable }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2080,
+        -240
+      ],
+      "id": "a6cf458b-0932-49cd-b198-54a453ebdf87",
+      "name": "Format final scores table"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR-PROJECT-REF.supabase.co/functions/v1/n8n-webhook",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "content-type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-api-key",
+              "value": "YOUR_BACKEND_API_KEY"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2480,
+        -240
+      ],
+      "id": "d8d252f1-8fce-4d2f-ac30-8175188481bc",
+      "name": "Save scores to master table"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Helper function to convert all keys to lowercase for database compatibility\nfunction toLowerCaseKeys(obj) {\n  if (obj === null || typeof obj !== 'object') return obj;\n  if (Array.isArray(obj)) return obj.map(toLowerCaseKeys);\n  \n  return Object.keys(obj).reduce((acc, key) => {\n    acc[key.toLowerCase()] = toLowerCaseKeys(obj[key]);\n    return acc;\n  }, {});\n}\n\n// Get the formatted results\nconst formattedResults = $input.first().json;\nconst recordId = formattedResults.record_id;\n\n// Get the original payload to map activities back to tag_groups\nconst originalPayload = $('Build Final Payload').first().json;\n\n// Get the detailed breakdown with scores\nconst activityScores = formattedResults.activities_detail;\n\n// Map our column names to database column suffixes\nconst columnMapping = {\n  'Water purification': 'Water_Purification',\n  'Water supply': 'Water_Supply',\n  'Water flow regulation': 'Water_Flow_Regulation',\n  'Solid waste remediation': 'Soil_Waste_Remediation',\n  'Soil and sediment retention': 'Soil_Sediment_Retention',\n  'Soil quality regulation': 'Soil_Quality_Regulation',\n  'Biological control': 'Biodiversity_Biological_Control',\n  'Genetic material': 'Biodiversity_Genetic_Material',\n  'Pollination': 'Biodiversity_Pollination'\n};\n\n// Create a map of activity names to their scores\nconst activityScoreMap = {};\nactivityScores.forEach(item => {\n  if (!item.activity) return; // skip items without an activity name\n  const activityKey = item.activity.trim().toLowerCase();\n  activityScoreMap[activityKey] = item.scores;\n});\n\n// Build the database payload\nconst dbPayload = {\n  id: recordId\n};\n\n// Map each tag_group activity to its scores\nconst tagGroups = [\n  { key: 'tag_group1_direct', prefix: 'Tag_Group1' },\n  { key: 'tag_group2_direct', prefix: 'Tag_Group2' },\n  { key: 'tag_group3_direct', prefix: 'Tag_Group3' },\n  { key: 'tag_group4_direct', prefix: 'Tag_Group4' },\n  { key: 'tag_group5_direct', prefix: 'Tag_Group5' },\n  { key: 'tag_group6_indirect', prefix: 'Tag_Group6' },\n  { key: 'tag_group7_indirect', prefix: 'Tag_Group7' },\n  { key: 'tag_group8_indirect', prefix: 'Tag_Group8' },\n  { key: 'tag_group9_indirect', prefix: 'Tag_Group9' },\n  { key: 'tag_group10_indirect', prefix: 'Tag_Group10' }\n];\n\n// Process each tag group\ntagGroups.forEach(group => {\n  const activity = originalPayload[group.key];\n  \n  if (activity && activity.trim() !== '') {\n    const activityKey = activity.trim().toLowerCase();\n    const scores = activityScoreMap[activityKey];\n    \n    if (scores) {\n      Object.entries(columnMapping).forEach(entry => {\n        const scoreType = entry[0];\n        const dbSuffix = entry[1];\n        const dbColumnName = `${group.prefix}_${dbSuffix}`;\n        const scoreValue = scores[scoreType] || 0;\n        dbPayload[dbColumnName] = scoreValue;\n      });\n      \n      console.log(`✓ Mapped scores for ${group.prefix}: \"${activity}\"`);\n    } else {\n      Object.values(columnMapping).forEach(dbSuffix => {\n        const dbColumnName = `${group.prefix}_${dbSuffix}`;\n        dbPayload[dbColumnName] = null;\n      });\n      console.log(`⚠ No scores found for ${group.prefix}: \"${activity}\"`);\n    }\n  } else {\n    Object.values(columnMapping).forEach(dbSuffix => {\n      const dbColumnName = `${group.prefix}_${dbSuffix}`;\n      dbPayload[dbColumnName] = null;\n    });\n  }\n});\n\n// Calculate and add Total_Physical_Score\ndbPayload.Total_Physical_Score = formattedResults.summary.total_score;\n\n// Log summary\nconsole.log('\\nDatabase Payload Summary:');\nconsole.log(`Record ID: ${recordId}`);\nconsole.log(`Total Physical Score: ${dbPayload.Total_Physical_Score}`);\nconsole.log(`Total fields: ${Object.keys(dbPayload).length}`);\n\n// Convert all keys to lowercase for database compatibility\nconst finalPayload = toLowerCaseKeys(dbPayload);\n\nconsole.log('✓ Converted all field names to lowercase');\nconsole.log(`Sample fields: ${Object.keys(finalPayload).slice(0, 5).join(', ')}`);\n\nreturn [{\n  json: finalPayload\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2272,
+        -240
+      ],
+      "id": "ebffb6d1-5f3b-4688-8913-48762527238b",
+      "name": "Prepare scores for database"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get the original company data from Extract Variables\nconst originalData = $('Extract Variables').first().json;\n\n// Get the payload from Build Final Payload for the record ID\nconst payload = $('Build Final Payload').first().json;\n\n// Extract company information for regulation assessment\nreturn [{\n  json: {\n    record_id: payload.id,\n    company_name: originalData.company_name || 'Unknown',\n    company_website: originalData.company_website || 'N/A',\n    company_hq: payload.regulation_region || originalData.company_hq || 'Unknown',\n    // Pass through for later merging\n    full_payload: payload\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1312,
+        -48
+      ],
+      "id": "ca3524ae-7053-432a-9e4a-9a09e96b7e5d",
+      "name": "Extract company data for regulation"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ------------------------------\n// 1. Extract raw Perplexity text\n// ------------------------------\nconst inputData = $input.first().json;\n\nlet responseText = '';\nif (inputData.choices && Array.isArray(inputData.choices)) {\n  responseText = inputData.choices[0]?.message?.content?.trim() || '';\n} else if (inputData.message?.content) {\n  responseText = inputData.message.content.trim();\n}\n\n// Remove hidden <think> blocks\nresponseText = responseText.replace(/<think>[\\s\\S]*?<\\/think>/gi, '');\n\n// Normalise markdown: remove **, ##, *, >, etc.\nresponseText = responseText\n  .replace(/\\*\\*/g, '')\n  .replace(/\\*/g, '')\n  .replace(/^>\\s*/gm, '')\n  .replace(/#+\\s*/g, '')\n  .trim();\n\n// ---------------------------------------------\n// 2. Build result structure for 10 questions\n// ---------------------------------------------\nconst results = {};\nfor (let i = 1; i <= 10; i++) {\n  results[`q${i}_response`] = null;\n  results[`q${i}_rationale`] = null;\n}\nresults.total_score = null;\nresults.raw_response = responseText;\n\n// -------------------------------------------------\n// 3. Dynamic, flexible parser for Q# + Rationale\n// -------------------------------------------------\nfor (let i = 1; i <= 10; i++) {\n\n  // Match question header in flexible markdown formats:\n  // Q1:, Q1 -, Q1 —, Q1., Q1), **Q1:**, ## Q1:, etc.\n  const qHeaderPattern = new RegExp(\n    `(^|\\\\n)\\\\s*(Q\\\\s*${i})\\\\s*[:.\\\\-–—)]?\\\\s*(Yes|No|Y|N)?`,\n    'i'\n  );\n\n  const qHeaderMatch = responseText.match(qHeaderPattern);\n  if (!qHeaderMatch) {\n    console.log(`⚠ Q${i} not found`);\n    continue;\n  }\n\n  // Extract (or normalise) Yes/No answer\n  let answer = qHeaderMatch[3];\n  if (answer) {\n    answer = answer.trim().toUpperCase().startsWith('Y') ? 'Y' : 'N';\n    results[`q${i}_response`] = answer;\n  }\n\n  // --------------------------\n  // Extract rationale\n  // --------------------------\n  // Look for any Rationale marker AFTER the Q header:\n  // Rationale:, Rationale -, ## Rationale, **Rationale**, etc.\n  const rationalePattern = new RegExp(\n    `Rationale\\\\s*[:\\\\-–—]*\\\\s*([\\\\s\\\\S]*?)(?=\\\\n\\\\s*(Q\\\\s*${i+1}|Q\\\\s*\\\\d+|TOTAL[_\\\\s]*SCORE)|$)`,\n    'i'\n  );\n\n  const rationaleMatch = responseText.slice(qHeaderMatch.index).match(rationalePattern);\n\n  if (rationaleMatch && rationaleMatch[1]) {\n    let rationale = rationaleMatch[1]\n      .replace(/\\n+/g, ' ')\n      .replace(/\\s+/g, ' ')\n      .trim();\n\n    results[`q${i}_rationale`] = rationale;\n  } else {\n    console.log(`⚠ Could not extract rationale for Q${i}`);\n  }\n}\n\n// -------------------------------------------------\n// 4. Extract TOTAL SCORE (flexibly)\n// -------------------------------------------------\nconst scorePattern = /TOTAL[_\\s]*SCORE\\s*[:\\-–—]?\\s*(\\d+(?:\\.\\d+)?)/i;\nconst scoreMatch = responseText.match(scorePattern);\n\nif (scoreMatch) {\n  results.total_score = parseFloat(scoreMatch[1]);\n} else {\n  // Fallback - calculate manually\n  let score = 0;\n  if (results.q1_response === 'Y') score += 4.5;\n  if (results.q2_response === 'Y') score += 4.5;\n  for (let i = 3; i <= 10; i++) {\n    if (results[`q${i}_response`] === 'Y') score += 2;\n  }\n  if (score % 1 === 0.5) score = Math.ceil(score);\n  results.total_score = score;\n}\n\n// -------------------------------------------------\n// 5. Attach company info and return\n// -------------------------------------------------\nconst companyData = $('Extract company data for regulation').first().json;\n\nreturn [\n  {\n    json: {\n      record_id: companyData.record_id,\n      company_name: companyData.company_name,\n      ...results\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1872,
+        -48
+      ],
+      "id": "73e14fc2-01dc-4e72-96e4-fcf5747c9352",
+      "name": "Parse regulation results"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Helper function to convert all keys to lowercase for database compatibility\nfunction toLowerCaseKeys(obj) {\n  if (obj === null || typeof obj !== 'object') return obj;\n  if (Array.isArray(obj)) return obj.map(toLowerCaseKeys);\n  \n  return Object.keys(obj).reduce((acc, key) => {\n    acc[key.toLowerCase()] = toLowerCaseKeys(obj[key]);\n    return acc;\n  }, {});\n}\n\n// Get the parsed results - the data comes as a flat structure, not nested\nconst parsedData = $input.first().json;\n\nconsole.log('=== Received Data Structure ===');\nconsole.log('Keys available:', Object.keys(parsedData).slice(0, 10).join(', '));\n\n// Build database payload with CORRECT column names matching your schema\nconst dbPayload = {\n  id: parsedData.record_id,\n  \n  // Question responses (Y/N) - accessing directly from parsedData\n  Regulation_Q1: parsedData.q1_response,\n  Regulation_Q2: parsedData.q2_response,\n  Regulation_Q3: parsedData.q3_response,\n  Regulation_Q4: parsedData.q4_response,\n  Regulation_Q5: parsedData.q5_response,\n  Regulation_Q6: parsedData.q6_response,\n  Regulation_Q7: parsedData.q7_response,\n  Regulation_Q8: parsedData.q8_response,\n  Regulation_Q9: parsedData.q9_response,\n  Regulation_Q10: parsedData.q10_response,\n  \n  // Question rationales - accessing directly from parsedData\n  Regulation_Rationale_Q1: parsedData.q1_rationale,\n  Regulation_Rationale_Q2: parsedData.q2_rationale,\n  Regulation_Rationale_Q3: parsedData.q3_rationale,\n  Regulation_Rationale_Q4: parsedData.q4_rationale,\n  Regulation_Rationale_Q5: parsedData.q5_rationale,\n  Regulation_Rationale_Q6: parsedData.q6_rationale,\n  Regulation_Rationale_Q7: parsedData.q7_rationale,\n  Regulation_Rationale_Q8: parsedData.q8_rationale,\n  Regulation_Rationale_Q9: parsedData.q9_rationale,\n  Regulation_Rationale_Q10: parsedData.q10_rationale,\n  \n  // Total score\n  Total_Regulation_Score: parsedData.total_score\n};\n\nconsole.log('Regulation Assessment Complete:');\nconsole.log(`Record ID: ${dbPayload.id}`);\nconsole.log(`Total Score: ${dbPayload.Total_Regulation_Score}/25`);\n\n// Count Y responses\nconst yCount = [\n  parsedData.q1_response,\n  parsedData.q2_response,\n  parsedData.q3_response,\n  parsedData.q4_response,\n  parsedData.q5_response,\n  parsedData.q6_response,\n  parsedData.q7_response,\n  parsedData.q8_response,\n  parsedData.q9_response,\n  parsedData.q10_response\n].filter(response => response === 'Y').length;\n\nconsole.log(`Y responses: ${yCount}`);\n\n// Convert all keys to lowercase for database compatibility\nconst finalPayload = toLowerCaseKeys(dbPayload);\n\nconsole.log('✓ Converted all field names to lowercase');\n\nreturn [{\n  json: finalPayload\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2144,
+        -48
+      ],
+      "id": "394a5153-e8fd-41b0-8120-46d32c6399ee",
+      "name": "Prepare regulation scores"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR-PROJECT-REF.supabase.co/functions/v1/n8n-webhook",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "content-type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-api-key",
+              "value": "YOUR_BACKEND_API_KEY"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2480,
+        -48
+      ],
+      "id": "9e5cf924-7e08-4fc0-bf2b-e1064889fc23",
+      "name": "Save regulation scores"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get the original company data from Extract Variables\nconst originalData = $('Extract Variables').first().json;\n\n// Get the payload from Build Final Payload for the record ID\nconst payload = $('Build Final Payload').first().json;\n\n// Extract company information for reputation assessment\nreturn [{\n  json: {\n    record_id: payload.id,\n    company_name: originalData.company_name || 'Unknown',\n    company_website: originalData.company_website || 'N/A',\n    company_hq: payload.regulation_region || originalData.company_hq || 'Unknown',\n    // Pass through for later merging\n    full_payload: payload\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1312,
+        144
+      ],
+      "id": "30a284f5-570c-4449-b42e-fc9560a350e5",
+      "name": "Extract company data for reputation"
+    },
+    {
+      "parameters": {
+        "model": "sonar-deep-research",
+        "messages": {
+          "message": [
+            {
+              "content": "[Prompt removed from the public copy. The README describes what this step does.]",
+              "role": "system"
+            },
+            {
+              "content": "[Prompt removed from the public copy. The README describes what this step does.]"
+            }
+          ]
+        },
+        "options": {},
+        "requestOptions": {}
+      },
+      "type": "n8n-nodes-base.perplexity",
+      "typeVersion": 1,
+      "position": [
+        1600,
+        144
+      ],
+      "id": "1bd01f0a-b83b-4f32-b3bd-798be4efc6a6",
+      "name": "Run reputation assessment",
+      "credentials": {
+        "perplexityApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Perplexity account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Helper function to convert all keys to lowercase for database compatibility\nfunction toLowerCaseKeys(obj) {\n  if (obj === null || typeof obj !== 'object') return obj;\n  if (Array.isArray(obj)) return obj.map(toLowerCaseKeys);\n  \n  return Object.keys(obj).reduce((acc, key) => {\n    acc[key.toLowerCase()] = toLowerCaseKeys(obj[key]);\n    return acc;\n  }, {});\n}\n\n// Get the input data - it's already the parsed reputation data\nconst inputData = $input.first().json;\n\n// Debug: Log what we received\nconsole.log('=== Received Data Structure ===');\nconsole.log('Top-level keys:', Object.keys(inputData).slice(0, 10).join(', '));\n\n// The data is already at the top level, no nesting\nconst recordId = inputData.record_id;\nconst companyName = inputData.company_name;\n\nconsole.log(`Processing: ${companyName} (${recordId})`);\n\n// Build database payload with CORRECT column names matching your schema\nconst dbPayload = {\n  id: recordId,\n  \n  // Question responses (Y/N)\n  Reputation_Q1: inputData.q1_response,\n  Reputation_Q2: inputData.q2_response,\n  Reputation_Q3: inputData.q3_response,\n  Reputation_Q4: inputData.q4_response,\n  Reputation_Q5: inputData.q5_response,\n  Reputation_Q6: inputData.q6_response,\n  Reputation_Q7: inputData.q7_response,\n  Reputation_Q8: inputData.q8_response,\n  Reputation_Q9: inputData.q9_response,\n  Reputation_Q10: inputData.q10_response,\n  \n  // Question rationales\n  Reputation_Rationale_Q1: inputData.q1_rationale,\n  Reputation_Rationale_Q2: inputData.q2_rationale,\n  Reputation_Rationale_Q3: inputData.q3_rationale,\n  Reputation_Rationale_Q4: inputData.q4_rationale,\n  Reputation_Rationale_Q5: inputData.q5_rationale,\n  Reputationn_Rationale_Q6: inputData.q6_rationale,  // NOTE: Double 'n' typo in your schema\n  Reputation_Rationale_Q7: inputData.q7_rationale,\n  Reputation_Rationale_Q8: inputData.q8_rationale,\n  Reputation_Rationale_Q9: inputData.q9_rationale,\n  Reputation_Rationale_Q10: inputData.q10_rationale,\n  \n  // Total score\n  Total_Reputation_Score: inputData.total_score\n};\n\nconsole.log('Reputation Assessment Complete:');\nconsole.log(`Record ID: ${dbPayload.id}`);\nconsole.log(`Total Score: ${dbPayload.Total_Reputation_Score}/25`);\n\n// Count Y responses\nconst yCount = [\n  inputData.q1_response,\n  inputData.q2_response,\n  inputData.q3_response,\n  inputData.q4_response,\n  inputData.q5_response,\n  inputData.q6_response,\n  inputData.q7_response,\n  inputData.q8_response,\n  inputData.q9_response,\n  inputData.q10_response\n].filter(response => response === 'Y').length;\n\nconsole.log(`Y responses: ${yCount}`);\n\n// Convert all keys to lowercase for database compatibility\nconst finalPayload = toLowerCaseKeys(dbPayload);\n\nconsole.log('✓ Converted all field names to lowercase');\nconsole.log('✓ Payload ready for database');\n\nreturn [{\n  json: finalPayload\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2144,
+        144
+      ],
+      "id": "6e58b729-ef10-4976-a2bb-e6a6c9cbd819",
+      "name": "Prepare reputation scores"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR-PROJECT-REF.supabase.co/functions/v1/n8n-webhook",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "content-type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-api-key",
+              "value": "YOUR_BACKEND_API_KEY"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2480,
+        144
+      ],
+      "id": "13842125-fc2a-4c96-9425-04b4bf19aa97",
+      "name": "Save reputation scores"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ------------------------------\n// 1. Extract raw Perplexity text\n// ------------------------------\nconst inputData = $input.first().json;\n\nlet responseText = '';\nif (inputData.choices && Array.isArray(inputData.choices)) {\n  responseText = inputData.choices[0]?.message?.content?.trim() || '';\n} else if (inputData.message?.content) {\n  responseText = inputData.message.content.trim();\n}\n\n// Remove <think> blocks\nresponseText = responseText.replace(/<think>[\\s\\S]*?<\\/think>/gi, '');\n\n// Normalise markdown: remove **, *, ##, >, etc.\nresponseText = responseText\n  .replace(/\\*\\*/g, '')\n  .replace(/\\*/g, '')\n  .replace(/^>\\s*/gm, '')\n  .replace(/#+\\s*/g, '')\n  .trim();\n\n// ---------------------------------------------\n// 2. Build result structure\n// ---------------------------------------------\nconst results = {};\nfor (let i = 1; i <= 10; i++) {\n  results[`q${i}_response`] = null;\n  results[`q${i}_rationale`] = null;\n}\nresults.total_score = null;\nresults.raw_response = responseText;\n\n// -------------------------------------------------\n// 3. Dynamic, flexible parsing for Q# + Rationale\n// -------------------------------------------------\nfor (let i = 1; i <= 10; i++) {\n\n  // Match question header (flexible: Q1:, Q1 -, Q1 —, Q1., **Q1:**, etc.)\n  const qHeaderPattern = new RegExp(\n    `(^|\\\\n)\\\\s*(Q\\\\s*${i})\\\\s*[:.\\\\-–—)]?\\\\s*(Yes|No|Y|N)?`,\n    'i'\n  );\n\n  const qHeaderMatch = responseText.match(qHeaderPattern);\n  if (!qHeaderMatch) {\n    console.log(`⚠ Q${i} not found`);\n    continue;\n  }\n\n  // --------------------------\n  // Extract Yes/No response\n  // --------------------------\n  let answer = qHeaderMatch[3];\n  if (answer) {\n    answer = answer.trim().toUpperCase().startsWith('Y') ? 'Y' : 'N';\n    results[`q${i}_response`] = answer;\n  }\n\n  // --------------------------\n  // Extract rationale\n  // --------------------------\n  const rationalePattern = new RegExp(\n    `Rationale\\\\s*[:\\\\-–—]*\\\\s*([\\\\s\\\\S]*?)(?=\\\\n\\\\s*(Q\\\\s*${i+1}|Q\\\\s*\\\\d+|TOTAL[_\\\\s]*SCORE)|$)`,\n    'i'\n  );\n\n  const rationaleMatch = responseText.slice(qHeaderMatch.index).match(rationalePattern);\n\n  if (rationaleMatch && rationaleMatch[1]) {\n    let rationale = rationaleMatch[1]\n      .replace(/\\n+/g, ' ')\n      .replace(/\\s+/g, ' ')\n      .trim();\n\n    results[`q${i}_rationale`] = rationale;\n  } else {\n    console.log(`⚠ Could not extract rationale for Q${i}`);\n  }\n}\n\n// -------------------------------------------------\n// 4. Extract TOTAL SCORE (if explicitly provided)\n// -------------------------------------------------\nconst scorePattern = /TOTAL[_\\s]*SCORE\\s*[:\\\\-–—]?\\s*(\\d+(?:\\.\\d+)?)/i;\nconst scoreMatch = responseText.match(scorePattern);\n\nif (scoreMatch) {\n  results.total_score = parseFloat(scoreMatch[1]);\n} else {\n  // -------------------------------------------------\n  // 4b. Fallback: calculate score manually\n  // -------------------------------------------------\n  let score = 0;\n\n  // Q1–Q4 = 2 points each\n  for (let i = 1; i <= 4; i++) {\n    if (results[`q${i}_response`] === 'Y') score += 2;\n  }\n\n  // Q5–Q6 = 4.5 points each (high impact)\n  if (results.q5_response === 'Y') score += 4.5;\n  if (results.q6_response === 'Y') score += 4.5;\n\n  // Q7–Q10 = 2 points each\n  for (let i = 7; i <= 10; i++) {\n    if (results[`q${i}_response`] === 'Y') score += 2;\n  }\n\n  // Round .5 up\n  if (score % 1 === 0.5) score = Math.ceil(score);\n\n  results.total_score = score;\n}\n\n// -------------------------------------------------\n// 5. Attach company info & return\n// -------------------------------------------------\nconst companyData = $('Extract company data for reputation').first().json;\n\nreturn [\n  {\n    json: {\n      record_id: companyData.record_id,\n      company_name: companyData.company_name,\n      // Flatten structure into DB keys later\n      ...results\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1872,
+        144
+      ],
+      "id": "0d0dab69-be17-4216-b2b9-f71a991435c3",
+      "name": "Parse reputation results"
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        2736,
+        -64
+      ],
+      "id": "3cbbc166-7b40-4611-bb4f-4ef8b522114d",
+      "name": "Merge all scores"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Helper function to convert all keys to lowercase for database compatibility\nfunction toLowerCaseKeys(obj) {\n  if (obj === null || typeof obj !== 'object') return obj;\n  if (Array.isArray(obj)) return obj.map(toLowerCaseKeys);\n  \n  return Object.keys(obj).reduce((acc, key) => {\n    acc[key.toLowerCase()] = toLowerCaseKeys(obj[key]);\n    return acc;\n  }, {});\n}\n\n// First, let's see what nodes we can access\nconsole.log('=== CHECKING NODE NAMES ===');\n\n// Try to access each node and log if it exists\nconst nodeNames = [\n  'Prepare scores for database',\n  'Prepare regulation scores', \n  'Prepare reputation scores',\n  'Prepare Scores for Database',  // Check capitalization variants\n  'Prepare regulation scores',\n  'prepare reputation scores'\n];\n\nconst foundNodes = {};\n\nnodeNames.forEach(name => {\n  try {\n    const data = $(name).first().json;\n    console.log(`✓ Found node: \"${name}\"`);\n    foundNodes[name] = data;\n  } catch (e) {\n    console.log(`✗ Node not found: \"${name}\"`);\n  }\n});\n\n// If we found the nodes, proceed\nif (Object.keys(foundNodes).length >= 3) {\n  console.log('\\n=== FOUND NODES ===');\n  console.log('Available nodes:', Object.keys(foundNodes));\n  \n  // Get the data (adjust based on what was found)\n  let physicalData, regulationData, reputationData;\n  \n  for (const [name, data] of Object.entries(foundNodes)) {\n    if (data.total_physical_score !== undefined) {\n      physicalData = data;\n      console.log('Physical data from:', name);\n    }\n    if (data.total_regulation_score !== undefined) {\n      regulationData = data;\n      console.log('Regulation data from:', name);\n    }\n    if (data.total_reputation_score !== undefined) {\n      reputationData = data;\n      console.log('Reputation data from:', name);\n    }\n  }\n  \n  const physicalScore = physicalData?.total_physical_score || 0;\n  const regulationScore = regulationData?.total_regulation_score || 0;\n  const reputationScore = reputationData?.total_reputation_score || 0;\n  const recordId = physicalData?.id || regulationData?.id || reputationData?.id;\n  \n  const transitionScore = regulationScore + reputationScore;\n  const compositeScore = physicalScore + transitionScore;\n  \n  console.log('\\n=== SCORES ===');\n  console.log(`Physical: ${physicalScore}`);\n  console.log(`Regulation: ${regulationScore}`);\n  console.log(`Reputation: ${reputationScore}`);\n  console.log(`Transition: ${transitionScore}`);\n  console.log(`Composite: ${compositeScore}`);\n  \n  const payload = {\n    id: recordId,\n    Total_Transition_Score: transitionScore,\n    Total_Composite_Risk_Score: compositeScore\n  };\n  \n  // Convert all keys to lowercase for database compatibility\n  const finalPayload = toLowerCaseKeys(payload);\n  \n  console.log('✓ Converted all field names to lowercase');\n  \n  return [{\n    json: finalPayload\n  }];\n  \n} else {\n  console.error('Not enough nodes found!');\n  console.log('Found:', Object.keys(foundNodes));\n  \n  return [{\n    json: {\n      error: 'Cannot find prepare nodes',\n      found_nodes: Object.keys(foundNodes),\n      searched_for: nodeNames\n    }\n  }];\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2912,
+        -48
+      ],
+      "id": "61225612-d78e-4353-8e0b-d7a2a3b53ca0",
+      "name": "Calculate transition & composite risk score"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR-PROJECT-REF.supabase.co/functions/v1/n8n-webhook",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "content-type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-api-key",
+              "value": "YOUR_BACKEND_API_KEY"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3312,
+        -48
+      ],
+      "id": "d825b9f1-31d6-4490-8552-4755c77d59b9",
+      "name": "Save transition & composite nature risk score"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get company data\nconst companyData = $('Extract Variables').first().json;\n\n// Get physical scores from the prepare node\nconst physicalScores = $('Prepare scores for database').first().json;\n\n// Get activity details from formatted scores\nconst formattedScores = $('Format final scores table').first().json;\n\n// Build the attachment data structure\nconst attachmentData = {\n  company_name: companyData.company_name,\n  company_website: companyData.company_website,\n  total_physical_score: physicalScores.Total_Physical_Score,\n  activities_scored: formattedScores.summary.activities_scored,\n  scores_by_column: formattedScores.scores_by_column,\n  activities_detail: formattedScores.activities_detail\n};\n\n// Format the attachment as readable text\nconst attachmentText = `\nPHYSICAL DEPENDENCY ANALYSIS\nCompany: ${companyData.company_name}\nWebsite: ${companyData.company_website}\nTotal Physical Score: ${physicalScores.Total_Physical_Score}\n\nECOSYSTEM SERVICE DEPENDENCIES (Average Scores):\n${Object.entries(formattedScores.scores_by_column).map(([service, data]) => \n  `- ${service}: ${data.average}`\n).join('\\n')}\n\nACTIVITIES ASSESSED (${formattedScores.summary.activities_scored} total):\n${formattedScores.activities_detail.map(item => \n  `\\n${item.activity}\n  Matched to: ${item.matched_to}\n  Scores: ${Object.entries(item.scores).map(([k,v]) => `${k}=${v}`).join(', ')}`\n).join('\\n')}\n`;\n\nconsole.log('Physical Summary Data Prepared');\nconsole.log(`Company: ${companyData.company_name}`);\nconsole.log(`Total Score: ${physicalScores.Total_Physical_Score}`);\n\nreturn [{\n  json: {\n    company_name: companyData.company_name,\n    company_website: companyData.company_website,\n    attachment_data: attachmentData,\n    attachment_text: attachmentText\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3552,
+        -224
+      ],
+      "id": "e04d1700-3647-4544-b951-3af54f300da9",
+      "name": "Prepare physical risk summary data"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get company data\nlet companyData = {};\ntry {\n  companyData = $('Extract Variables').first().json;\n  console.log('✓ Found Extract Variables');\n} catch (e) {\n  console.log('✗ Extract Variables not accessible');\n}\n\n// Get regulation assessment - Access the ORIGINAL parse node BEFORE lowercase conversion\nlet regulationData = null;\ntry {\n  const parseRegData = $('Parse regulation results').first().json;\n  console.log('✓ Found Parse regulation results');\n  console.log('Regulation data keys:', Object.keys(parseRegData).slice(0, 10).join(', '));\n  \n  // The Parse regulation results node outputs a FLAT structure with q1_response, q2_response, etc.\n  regulationData = {\n    total_score: parseRegData.total_score,\n    q1_response: parseRegData.q1_response,\n    q1_rationale: parseRegData.q1_rationale,\n    q2_response: parseRegData.q2_response,\n    q2_rationale: parseRegData.q2_rationale,\n    q3_response: parseRegData.q3_response,\n    q3_rationale: parseRegData.q3_rationale,\n    q4_response: parseRegData.q4_response,\n    q4_rationale: parseRegData.q4_rationale,\n    q5_response: parseRegData.q5_response,\n    q5_rationale: parseRegData.q5_rationale,\n    q6_response: parseRegData.q6_response,\n    q6_rationale: parseRegData.q6_rationale,\n    q7_response: parseRegData.q7_response,\n    q7_rationale: parseRegData.q7_rationale,\n    q8_response: parseRegData.q8_response,\n    q8_rationale: parseRegData.q8_rationale,\n    q9_response: parseRegData.q9_response,\n    q9_rationale: parseRegData.q9_rationale,\n    q10_response: parseRegData.q10_response,\n    q10_rationale: parseRegData.q10_rationale\n  };\n} catch (e) {\n  console.error('✗ Could not access Parse regulation results:', e.message);\n}\n\n// Get reputation assessment - Access the ORIGINAL parse node BEFORE lowercase conversion\nlet reputationData = null;\ntry {\n  const parseRepData = $('Parse reputation results').first().json;\n  console.log('✓ Found Parse reputation results');\n  console.log('Reputation data keys:', Object.keys(parseRepData).slice(0, 10).join(', '));\n  \n  // The Parse reputation results node outputs a NESTED structure with reputation_assessment\n  if (parseRepData.reputation_assessment) {\n    reputationData = parseRepData.reputation_assessment;\n    console.log('✓ Extracted nested reputation_assessment object');\n  } else {\n    // Fallback: try flat structure\n    reputationData = {\n      total_score: parseRepData.total_score || parseRepData.reputation_score,\n      q1_response: parseRepData.q1_response,\n      q1_rationale: parseRepData.q1_rationale,\n      q2_response: parseRepData.q2_response,\n      q2_rationale: parseRepData.q2_rationale,\n      q3_response: parseRepData.q3_response,\n      q3_rationale: parseRepData.q3_rationale,\n      q4_response: parseRepData.q4_response,\n      q4_rationale: parseRepData.q4_rationale,\n      q5_response: parseRepData.q5_response,\n      q5_rationale: parseRepData.q5_rationale,\n      q6_response: parseRepData.q6_response,\n      q6_rationale: parseRepData.q6_rationale,\n      q7_response: parseRepData.q7_response,\n      q7_rationale: parseRepData.q7_rationale,\n      q8_response: parseRepData.q8_response,\n      q8_rationale: parseRepData.q8_rationale,\n      q9_response: parseRepData.q9_response,\n      q9_rationale: parseRepData.q9_rationale,\n      q10_response: parseRepData.q10_response,\n      q10_rationale: parseRepData.q10_rationale\n    };\n    console.log('✓ Using flat structure fallback');\n  }\n} catch (e) {\n  console.error('✗ Could not access Parse reputation results:', e.message);\n}\n\n// Validate we have the data we need\nif (!regulationData || !reputationData) {\n  console.error('❌ Missing assessment data!');\n  console.error('Has regulation:', !!regulationData);\n  console.error('Has reputation:', !!reputationData);\n  \n  return [{\n    json: {\n      error: 'Cannot find regulation or reputation assessment data',\n      has_regulation: !!regulationData,\n      has_reputation: !!reputationData,\n      company_name: companyData.company_name || 'Unknown',\n      company_website: companyData.company_website || 'N/A',\n      company_hq: companyData.company_hq || 'Unknown',\n      message: 'Check that Parse regulation results and Parse reputation results nodes have executed successfully'\n    }\n  }];\n}\n\n// Format regulation assessment text\nconst regulationText = `\nREGULATORY RISK ASSESSMENT\nTotal Score: ${regulationData.total_score || 'N/A'}/25\n\n${[1,2,3,4,5,6,7,8,9,10].map(i => {\n  const response = regulationData[`q${i}_response`] || 'N/A';\n  const rationale = regulationData[`q${i}_rationale`] || 'N/A';\n  return `Q${i}: ${response}\\nRationale: ${rationale}`;\n}).join('\\n\\n')}\n`;\n\n// Format reputation assessment text\nconst reputationText = `\nREPUTATIONAL RISK ASSESSMENT\nTotal Score: ${reputationData.total_score || 'N/A'}/25\n\n${[1,2,3,4,5,6,7,8,9,10].map(i => {\n  const response = reputationData[`q${i}_response`] || 'N/A';\n  const rationale = reputationData[`q${i}_rationale`] || 'N/A';\n  return `Q${i}: ${response}\\nRationale: ${rationale}`;\n}).join('\\n\\n')}\n`;\n\nconsole.log('✅ Transition Summary Data Prepared Successfully');\nconsole.log(`Company: ${companyData.company_name || 'Unknown'}`);\nconsole.log(`Regulation Score: ${regulationData.total_score || 0}/25`);\nconsole.log(`Reputation Score: ${reputationData.total_score || 0}/25`);\n\n// Count Y responses for validation\nconst regYCount = [1,2,3,4,5,6,7,8,9,10]\n  .filter(i => regulationData[`q${i}_response`] === 'Y').length;\nconst repYCount = [1,2,3,4,5,6,7,8,9,10]\n  .filter(i => reputationData[`q${i}_response`] === 'Y').length;\n\nconsole.log(`Regulation Y responses: ${regYCount}/10`);\nconsole.log(`Reputation Y responses: ${repYCount}/10`);\n\nreturn [{\n  json: {\n    company_name: companyData.company_name || 'Unknown Company',\n    company_website: companyData.company_website || 'N/A',\n    company_hq: companyData.company_hq || 'Unknown',\n    regulation_text: regulationText,\n    reputation_text: reputationText,\n    regulation_score: regulationData.total_score || 0,\n    reputation_score: reputationData.total_score || 0\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3552,
+        112
+      ],
+      "id": "fc59b02b-e153-4c6f-94de-50f7f8323b99",
+      "name": "Prepare transition risk summary data"
+    },
+    {
+      "parameters": {
+        "model": "sonar-deep-research",
+        "messages": {
+          "message": [
+            {
+              "content": "[Prompt removed from the public copy. The README describes what this step does.]",
+              "role": "system"
+            },
+            {
+              "content": "[Prompt removed from the public copy. The README describes what this step does.]"
+            }
+          ]
+        },
+        "options": {},
+        "requestOptions": {}
+      },
+      "type": "n8n-nodes-base.perplexity",
+      "typeVersion": 1,
+      "position": [
+        3744,
+        -224
+      ],
+      "id": "fbe1c26c-bc96-4d13-9f8c-1288c3c30cb3",
+      "name": "Physical risk research",
+      "credentials": {
+        "perplexityApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Perplexity account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get the Perplexity response\nconst inputData = $input.first().json;\n\n// Extract the text response\nlet researchText = '';\nif (inputData.choices && Array.isArray(inputData.choices)) {\n  researchText = inputData.choices[0]?.message?.content?.trim() || '';\n} else if (inputData.message && inputData.message.content) {\n  researchText = inputData.message.content.trim();\n}\n\n// Remove <think> blocks\nresearchText = researchText.replace(/<think>[\\s\\S]*?<\\/think>/gi, '');\n\nconsole.log('Physical Research Completed');\nconsole.log(`Research length: ${researchText.length} chars`);\n\n// Get company data\nlet companyName = 'Unknown';\nlet companyWebsite = 'N/A';\n\ntry {\n  const extractedVars = $('Extract Variables').first().json;\n  companyName = extractedVars.company_name || companyName;\n  companyWebsite = extractedVars.company_website || companyWebsite;\n  console.log('✓ Got company data from Extract Variables');\n} catch (e) {\n  console.log('⚠ Could not access Extract Variables node');\n}\n\n// CRITICAL FIX: Get the physical risk L/M/H categorization\nlet physicalCategory = 'Unknown';\ntry {\n  const categorizations = $('Categorize scores L/M/H').first().json;\n  \n  // The field name after toLowerCaseKeys is 'physical_score_lmh'\n  physicalCategory = categorizations.physical_score_lmh || \n                     categorizations.Physical_Score_LMH || \n                     'Unknown';\n  \n  console.log(`✓ Got physical risk category: ${physicalCategory}`);\n} catch (e) {\n  console.log('⚠ Could not access Categorize scores L/M/H node');\n  console.log('  The writeup will use \"Unknown\" for the risk category');\n}\n\nconsole.log(`Company: ${companyName}`);\nconsole.log(`Physical Risk Category: ${physicalCategory}`);\n\nreturn [{\n  json: {\n    company_name: companyName,\n    company_website: companyWebsite,\n    research_findings: researchText,\n    physical_risk_category: physicalCategory  // NEW: Pass category to writeup\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3952,
+        -224
+      ],
+      "id": "01cf17bb-9cc2-41bd-a8f1-b92eed40ed56",
+      "name": "Parse physical research"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-4o",
+          "mode": "list",
+          "cachedResultName": "GPT-4O"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "[Prompt removed from the public copy. The README describes what this step does.]",
+              "role": "system"
+            },
+            {
+              "content": "[Prompt removed from the public copy. The README describes what this step does.]"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.8,
+      "position": [
+        4128,
+        -224
+      ],
+      "id": "c6b106f2-e206-4169-9a25-4b70faacf01a",
+      "name": "Physical risk write up",
+      "credentials": {
+        "openAiApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Helper function to convert all keys to lowercase for database compatibility\nfunction toLowerCaseKeys(obj) {\n  if (obj === null || typeof obj !== 'object') return obj;\n  if (Array.isArray(obj)) return obj.map(toLowerCaseKeys);\n  \n  return Object.keys(obj).reduce((acc, key) => {\n    acc[key.toLowerCase()] = toLowerCaseKeys(obj[key]);\n    return acc;\n  }, {});\n}\n\n// Get the GPT response\nconst inputData = $input.first().json;\n\n// Extract the summary text\nlet summaryText = '';\nif (inputData.choices && Array.isArray(inputData.choices)) {\n  summaryText = inputData.choices[0]?.message?.content?.trim() || '';\n} else if (inputData.message && inputData.message.content) {\n  summaryText = inputData.message.content.trim();\n}\n\nconsole.log('Physical Summary Generated');\nconsole.log(`Summary length: ${summaryText.length} chars`);\n\n// Create the payload\nconst payload = {\n  id: $('Extract Variables').first().json.id,\n  Physical_Summary_Synthesis: summaryText\n};\n\n// Convert all keys to lowercase for database compatibility\nconst finalPayload = toLowerCaseKeys(payload);\n\nconsole.log('✓ Converted all field names to lowercase');\n\nreturn [{\n  json: finalPayload\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4448,
+        -224
+      ],
+      "id": "029310e6-9706-45fa-876e-cd9e000624f9",
+      "name": "Parse physical summary"
+    },
+    {
+      "parameters": {
+        "model": "sonar-deep-research",
+        "messages": {
+          "message": [
+            {
+              "content": "[Prompt removed from the public copy. The README describes what this step does.]",
+              "role": "system"
+            },
+            {
+              "content": "[Prompt removed from the public copy. The README describes what this step does.]"
+            }
+          ]
+        },
+        "options": {},
+        "requestOptions": {}
+      },
+      "type": "n8n-nodes-base.perplexity",
+      "typeVersion": 1,
+      "position": [
+        3744,
+        112
+      ],
+      "id": "d7022696-cd99-4e00-9aa5-35466b752eb7",
+      "name": "Transition risk research",
+      "credentials": {
+        "perplexityApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Perplexity account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get the Perplexity response\nconst inputData = $input.first().json;\n\n// Extract the text response\nlet researchText = '';\nif (inputData.choices && Array.isArray(inputData.choices)) {\n  researchText = inputData.choices[0]?.message?.content?.trim() || '';\n} else if (inputData.message && inputData.message.content) {\n  researchText = inputData.message.content.trim();\n}\n\n// Remove <think> blocks\nresearchText = researchText.replace(/<think>[\\s\\S]*?<\\/think>/gi, '');\n\nconsole.log('Transition Research Completed');\nconsole.log(`Research length: ${researchText.length} chars`);\n\n// Get company data\nlet companyName = 'Unknown';\nlet companyWebsite = 'N/A';\nlet companyHQ = 'Unknown';\n\n// Try to get company data from the node that prepared the research input\ntry {\n  const companyData = $('Prepare transition risk summary data').first().json;\n  companyName = companyData.company_name || companyName;\n  companyWebsite = companyData.company_website || companyWebsite;\n  companyHQ = companyData.company_hq || companyHQ;\n  console.log('✓ Got company data from Prepare transition risk summary data');\n} catch (e) {\n  console.log('⚠ Could not access Prepare transition risk summary data, trying Extract Variables');\n  \n  // Fallback to Extract Variables\n  try {\n    const extractedVars = $('Extract Variables').first().json;\n    companyName = extractedVars.company_name || companyName;\n    companyWebsite = extractedVars.company_website || companyWebsite;\n    companyHQ = extractedVars.company_hq || companyHQ;\n    console.log('✓ Got company data from Extract Variables');\n  } catch (e2) {\n    console.log('✗ Could not access Extract Variables either - using defaults');\n  }\n}\n\n// CRITICAL FIX: Get the transition risk L/M/H categorization\nlet transitionCategory = 'Unknown';\ntry {\n  const categorizations = $('Categorize scores L/M/H').first().json;\n  \n  // The field name after toLowerCaseKeys is 'transition_score_lmh'\n  transitionCategory = categorizations.transition_score_lmh || \n                       categorizations.Transition_Score_LMH || \n                       'Unknown';\n  \n  console.log(`✓ Got transition risk category: ${transitionCategory}`);\n} catch (e) {\n  console.log('⚠ Could not access Categorize scores L/M/H node');\n  console.log('  The writeup will use \"Unknown\" for the risk category');\n}\n\nconsole.log(`Company: ${companyName}`);\nconsole.log(`Website: ${companyWebsite}`);\nconsole.log(`HQ: ${companyHQ}`);\nconsole.log(`Transition Risk Category: ${transitionCategory}`);\n\n// Return company data along with research findings and risk category\nreturn [{\n  json: {\n    company_name: companyName,\n    company_website: companyWebsite,\n    company_hq: companyHQ,\n    research_findings: researchText,\n    transition_risk_category: transitionCategory  // NEW: Pass category to writeup\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3968,
+        112
+      ],
+      "id": "ff9bee1a-c075-4a22-a6c3-de27e356edeb",
+      "name": "Parse transition research"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-4o",
+          "mode": "list",
+          "cachedResultName": "GPT-4O"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "[Prompt removed from the public copy. The README describes what this step does.]",
+              "role": "system"
+            },
+            {
+              "content": "[Prompt removed from the public copy. The README describes what this step does.]"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.8,
+      "position": [
+        4128,
+        112
+      ],
+      "id": "7ef1e414-3f21-46bc-93d1-a12c515ec34b",
+      "name": "Transition risk write up",
+      "credentials": {
+        "openAiApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Helper function to convert all keys to lowercase for database compatibility\nfunction toLowerCaseKeys(obj) {\n  if (obj === null || typeof obj !== 'object') return obj;\n  if (Array.isArray(obj)) return obj.map(toLowerCaseKeys);\n  \n  return Object.keys(obj).reduce((acc, key) => {\n    acc[key.toLowerCase()] = toLowerCaseKeys(obj[key]);\n    return acc;\n  }, {});\n}\n\n// Get the GPT response\nconst inputData = $input.first().json;\n\n// Extract the summary text\nlet summaryText = '';\nif (inputData.choices && Array.isArray(inputData.choices)) {\n  summaryText = inputData.choices[0]?.message?.content?.trim() || '';\n} else if (inputData.message && inputData.message.content) {\n  summaryText = inputData.message.content.trim();\n}\n\n// Try to get record ID from various sources\nlet recordId = null;\n\n// Try from Calculate All Scores node\ntry {\n  recordId = $('Calculate All Scores').first().json.id;\n  console.log('✓ Got ID from Calculate All Scores');\n} catch (e) {\n  console.log('Calculate All Scores not accessible');\n}\n\n// Try from Save Final Scores response\nif (!recordId) {\n  try {\n    const finalScores = $('Save Final Scores').first().json;\n    recordId = finalScores.id;\n    console.log('✓ Got ID from Save Final Scores');\n  } catch (e) {\n    console.log('Save Final Scores not accessible');\n  }\n}\n\n// Try from Extract Variables as last resort\nif (!recordId) {\n  try {\n    recordId = $('Extract Variables').first().json.id;\n    console.log('✓ Got ID from Extract Variables');\n  } catch (e) {\n    console.log('Extract Variables not accessible');\n  }\n}\n\n// If still no ID, use a placeholder\nif (!recordId) {\n  console.warn('⚠ Could not find record ID, using placeholder');\n  recordId = 'UNKNOWN_ID';\n}\n\nconsole.log('Transition Summary Generated');\nconsole.log(`Record ID: ${recordId}`);\nconsole.log(`Summary length: ${summaryText.length} chars`);\n\n// Create the payload\nconst payload = {\n  id: recordId,\n  Transition_Summary_Synthesis: summaryText\n};\n\n// Convert all keys to lowercase for database compatibility\nconst finalPayload = toLowerCaseKeys(payload);\n\nconsole.log('✓ Converted all field names to lowercase');\n\nreturn [{\n  json: finalPayload\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4448,
+        112
+      ],
+      "id": "e62bf649-2189-426b-81bf-2dfa41783f30",
+      "name": "Parse transition summary"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR-PROJECT-REF.supabase.co/functions/v1/n8n-webhook",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "content-type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-api-key",
+              "value": "YOUR_BACKEND_API_KEY"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4768,
+        -224
+      ],
+      "id": "bd69dce8-189c-4bbb-844a-0106b8c1a1e4",
+      "name": "Save physical summary synthesis"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR-PROJECT-REF.supabase.co/functions/v1/n8n-webhook",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "content-type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-api-key",
+              "value": "YOUR_BACKEND_API_KEY"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4640,
+        112
+      ],
+      "id": "df242e06-5345-4ec3-b7ae-086e08b4bfbf",
+      "name": "Save transition summary synthesis"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Helper function to convert all keys to lowercase for database compatibility\nfunction toLowerCaseKeys(obj) {\n  if (obj === null || typeof obj !== 'object') return obj;\n  if (Array.isArray(obj)) return obj.map(toLowerCaseKeys);\n  \n  return Object.keys(obj).reduce((acc, key) => {\n    acc[key.toLowerCase()] = toLowerCaseKeys(obj[key]);\n    return acc;\n  }, {});\n}\n\n// Function to categorize scores based on thresholds (fixed for decimals)\nfunction categorizeScore(score, type) {\n  // Handle invalid scores\n  if (score === null || score === undefined || isNaN(score)) {\n    console.log(`⚠ Invalid score value: ${score} for type: ${type}, defaulting to Low`);\n    return 'Low';\n  }\n  \n  if (type === 'transition') {\n    // Transition: 0-10 = Low, 10.01-15 = Mid, 15.01+ = High\n    if (score <= 10) return 'Low';\n    if (score <= 15) return 'Mid';\n    return 'High';\n  } else if (type === 'physical') {\n    // Physical: 0-15 = Low, 15.01-29 = Mid, 29.01+ = High\n    if (score <= 15) return 'Low';\n    if (score <= 29) return 'Mid';\n    return 'High';\n  } else if (type === 'composite') {\n    // Composite: 0-30 = Low, 30.01-50 = Mid, 50.01+ = High\n    if (score <= 30) return 'Low';\n    if (score <= 50) return 'Mid';\n    return 'High';\n  }\n  return 'Low'; // Fallback\n}\n\n// Get the input data from \"Calculate transition & composite risk score\"\nconst inputData = $input.first().json;\n\nconsole.log('=== CATEGORIZING SCORES ===');\n\n// Extract scores from input (which has total_transition_score and total_composite_risk_score)\nconst transitionScore = inputData.total_transition_score ?? 0;\nconst compositeScore = inputData.total_composite_risk_score ?? 0;\n\n// Get physical score from \"Prepare scores for database\" node\nlet physicalScore = 0;\ntry {\n  const physicalData = $('Prepare scores for database').first().json;\n  physicalScore = physicalData.total_physical_score ?? 0;\n  console.log('✓ Found physical score from Prepare scores for database');\n} catch (e) {\n  console.log('⚠ Could not access Prepare scores for database, using 0 for physical score');\n}\n\nconsole.log(`Physical Score: ${physicalScore}`);\nconsole.log(`Transition Score: ${transitionScore}`);\nconsole.log(`Composite Score: ${compositeScore}`);\n\n// Categorize each score\nconst transitionCategory = categorizeScore(transitionScore, 'transition');\nconst physicalCategory = categorizeScore(physicalScore, 'physical');\nconst compositeCategory = categorizeScore(compositeScore, 'composite');\n\nconsole.log(`\\nCategorizations:`);\nconsole.log(`- Physical: ${physicalScore} → ${physicalCategory}`);\nconsole.log(`- Transition: ${transitionScore} → ${transitionCategory}`);\nconsole.log(`- Composite: ${compositeScore} → ${compositeCategory}`);\n\n// Build the output payload with categorizations\nconst payload = {\n  id: inputData.id,\n  Total_Transition_Score: transitionScore,\n  Total_Composite_Risk_Score: compositeScore,\n  Transition_Score_LMH: transitionCategory,\n  Physical_Score_LMH: physicalCategory,\n  Composite_Score_LMH: compositeCategory\n};\n\n// Convert all keys to lowercase for database compatibility\nconst finalPayload = toLowerCaseKeys(payload);\n\nconsole.log('\\n✓ Scores categorized successfully');\nconsole.log('✓ Converted field names to lowercase');\n\nreturn [{\n  json: finalPayload\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3120,
+        -48
+      ],
+      "id": "7f6e6276-7b42-443d-959e-c77f4555896b",
+      "name": "Categorize scores L/M/H"
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "options": {}
+      },
+      "id": "af94ea36-57cf-4327-8cac-09f069ccb3aa",
+      "name": "Merge Final Risk Data",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        4896,
+        -48
+      ],
+      "notes": "Combines physical and transition risk data for final recommendation"
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "model": "gpt-4o",
+        "prompt": {
+          "messages": [
+            {
+              "role": "system",
+              "content": "[Prompt removed from the public copy. The README describes what this step does.]"
+            },
+            {
+              "content": "[Prompt removed from the public copy. The README describes what this step does.]"
+            }
+          ]
+        },
+        "options": {
+          "maxTokens": 500,
+          "temperature": 0.3
+        },
+        "requestOptions": {}
+      },
+      "id": "615d1122-8132-4524-885e-ebdba3300b9e",
+      "name": "Overall Recommendation",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1,
+      "position": [
+        5104,
+        -48
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "OpenAI account"
+        }
+      },
+      "notes": "Generates overall recommendation and rationale based on all risk factors"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR-PROJECT-REF.supabase.co/functions/v1/n8n-webhook",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "content-type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-api-key",
+              "value": "YOUR_BACKEND_API_KEY"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5472,
+        -48
+      ],
+      "id": "402d4ba2-466d-4da6-8efa-5452ececbb60",
+      "name": "Save overall recommendation"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse the GPT response and extract recommendation fields\nconst response = $input.first().json.message.content;\n\n// Remove any markdown code blocks if present\nconst cleanResponse = response\n  .replace(/```json\\n?/g, '')\n  .replace(/```\\n?/g, '')\n  .trim();\n\n// Parse the JSON response\nconst parsed = JSON.parse(cleanResponse);\n\n// Get the company ID from previous nodes\nconst companyId = $('Extract Variables').first().json.id;\n\nreturn {\n  json: {\n    id: companyId,\n    recommendation_overall: parsed.recommendation_overall,\n    recommendation_rationale: parsed.recommendation_rationale\n  }\n};"
+      },
+      "id": "86e7111e-5482-447a-abc9-17253adaf4f8",
+      "name": "Parse overall recommendation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5280,
+        -48
+      ],
+      "notes": "Extracts recommendation_overall and recommendation_rationale from GPT response"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "8241ec25-172c-4882-8f4c-39611f96897f",
+              "leftValue": "=={{ $json.recommendation_overall }}",
+              "rightValue": "Proceed with further diligence",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {
+          "ignoreCase": false
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        5664,
+        -224
+      ],
+      "id": "f445801c-fb02-4c73-8364-4f495c2f25cf",
+      "name": "Check if Further Diligence Needed",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Prepare data for the diligence checklist Perplexity call\n\n// Get company information\nconst companyData = $('Extract Variables').first().json;\nconst companyName = companyData.company_name || 'Unknown';\nconst companyWebsite = companyData.company_website || 'N/A';\n\n// Get physical risk data\nlet physicalResearch = '';\nlet physicalWriteup = '';\ntry {\n  const physicalResearchData = $('Parse physical research').first().json;\n  physicalResearch = physicalResearchData.research_findings || '';\n  console.log('✓ Got physical research findings');\n} catch (e) {\n  console.log('⚠ Could not access Parse physical research');\n}\n\ntry {\n  const physicalSummaryData = $('Merge Final Risk Data').first().json;\n  physicalWriteup = physicalSummaryData.physical_summary_synthesis || '';\n  console.log('✓ Got physical risk writeup');\n} catch (e) {\n  console.log('⚠ Could not access physical summary synthesis');\n}\n\n// Get transition risk data\nlet transitionResearch = '';\nlet transitionWriteup = '';\ntry {\n  const transitionResearchData = $('Parse transition research').first().json;\n  transitionResearch = transitionResearchData.research_findings || '';\n  console.log('✓ Got transition research findings');\n} catch (e) {\n  console.log('⚠ Could not access Parse transition research');\n}\n\ntry {\n  const transitionSummaryData = $('Merge Final Risk Data').last().json;\n  transitionWriteup = transitionSummaryData.transition_summary_synthesis || '';\n  console.log('✓ Got transition risk writeup');\n} catch (e) {\n  console.log('⚠ Could not access transition summary synthesis');\n}\n\nconsole.log('Diligence Checklist Data Prepared');\nconsole.log(`Company: ${companyName}`);\nconsole.log(`Physical research: ${physicalResearch.length} chars`);\nconsole.log(`Physical writeup: ${physicalWriteup.length} chars`);\nconsole.log(`Transition research: ${transitionResearch.length} chars`);\nconsole.log(`Transition writeup: ${transitionWriteup.length} chars`);\n\nreturn [{\n  json: {\n    company_name: companyName,\n    company_website: companyWebsite,\n    physical_research: physicalResearch,\n    physical_writeup: physicalWriteup,\n    transition_research: transitionResearch,\n    transition_writeup: transitionWriteup\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5920,
+        -336
+      ],
+      "id": "5b9e809e-786b-4283-9368-20115c6a0268",
+      "name": "Prepare Diligence Data"
+    },
+    {
+      "parameters": {
+        "model": "sonar-deep-research",
+        "messages": {
+          "message": [
+            {
+              "content": "[Prompt removed from the public copy. The README describes what this step does.]",
+              "role": "system"
+            },
+            {
+              "content": "[Prompt removed from the public copy. The README describes what this step does.]"
+            }
+          ]
+        },
+        "options": {},
+        "requestOptions": {}
+      },
+      "type": "n8n-nodes-base.perplexity",
+      "typeVersion": 1,
+      "position": [
+        6096,
+        -336
+      ],
+      "id": "1636985b-8d3a-4f76-a0e6-60c797ba57fd",
+      "name": "Diligence Checklist Research",
+      "credentials": {
+        "perplexityApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Perplexity account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse Perplexity response and prepare for GPT formatting\n\nconst inputData = $input.first().json;\n\n// Extract the research response\nlet researchText = '';\nif (inputData.choices && Array.isArray(inputData.choices)) {\n  researchText = inputData.choices[0]?.message?.content?.trim() || '';\n} else if (inputData.message && inputData.message.content) {\n  researchText = inputData.message.content.trim();\n}\n\n// Remove <think> blocks\nresearchText = researchText.replace(/<think>[\\s\\S]*?<\\/think>/gi, '');\n\nconsole.log('Perplexity Diligence Research Completed');\nconsole.log(`Research length: ${researchText.length} chars`);\n\n// Get company data\nconst companyData = $('Extract Variables').first().json;\nconst companyName = companyData.company_name || 'Unknown';\nconst companyWebsite = companyData.company_website || 'N/A';\n\nreturn [{\n  json: {\n    company_name: companyName,\n    company_website: companyWebsite,\n    research_findings: researchText\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6304,
+        -336
+      ],
+      "id": "cfdffba3-395c-4a0a-a1ce-c2a4812f41c6",
+      "name": "Parse Diligence Research"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-4o",
+          "mode": "list",
+          "cachedResultName": "GPT-4O"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "[Prompt removed from the public copy. The README describes what this step does.]",
+              "role": "system"
+            },
+            {
+              "content": "[Prompt removed from the public copy. The README describes what this step does.]"
+            }
+          ]
+        },
+        "simplify": false,
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.8,
+      "position": [
+        6512,
+        -336
+      ],
+      "id": "cf6b09e7-54ff-4235-840e-93dbe8ac7c0d",
+      "name": "Format Diligence Checklist",
+      "credentials": {
+        "openAiApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Helper function to convert all keys to lowercase for database compatibility\nfunction toLowerCaseKeys(obj) {\n  if (obj === null || typeof obj !== 'object') return obj;\n  if (Array.isArray(obj)) return obj.map(toLowerCaseKeys);\n  \n  return Object.keys(obj).reduce((acc, key) => {\n    acc[key.toLowerCase()] = toLowerCaseKeys(obj[key]);\n    return acc;\n  }, {});\n}\n\n// Get the GPT response\nconst inputData = $input.first().json;\n\n// Extract the formatted checklist\nlet checklistText = '';\nif (inputData.message && inputData.message.content) {\n  checklistText = inputData.message.content.trim();\n} else if (inputData.choices && Array.isArray(inputData.choices)) {\n  checklistText = inputData.choices[0]?.message?.content?.trim() || '';\n}\n\nconsole.log('Diligence Checklist Formatted');\nconsole.log(`Checklist length: ${checklistText.length} chars`);\n\n// Get company ID\nconst companyId = $('Extract Variables').first().json.id;\n\n// Create the payload\nconst payload = {\n  id: companyId,\n  Diligence_Checklist: checklistText\n};\n\n// Convert all keys to lowercase for database compatibility\nconst finalPayload = toLowerCaseKeys(payload);\n\nconsole.log('✓ Converted all field names to lowercase');\nconsole.log('✓ Diligence checklist ready to save');\n\nreturn [{\n  json: finalPayload\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6864,
+        -336
+      ],
+      "id": "c36bb214-7bc9-472b-b6ce-e3b038ad8f75",
+      "name": "Parse Checklist Output"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR-PROJECT-REF.supabase.co/functions/v1/n8n-webhook",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "content-type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-api-key",
+              "value": "YOUR_BACKEND_API_KEY"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        7072,
+        -336
+      ],
+      "id": "ee40265a-57a6-4b5a-8282-edb9da75c1cd",
+      "name": "Save Diligence Checklist"
+    },
+    {
+      "parameters": {
+        "amount": 1,
+        "unit": "minutes"
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        -576,
+        -48
+      ],
+      "id": "530902fc-88ce-492c-b7b6-7239b01273f9",
+      "name": "API Rate Limit Delay"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        7280,
+        -336
+      ],
+      "id": "f62c48b4-a0b9-4856-8b86-969dd44a3a84",
+      "name": "No Operation, do nothing2"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -832,
+        -64
+      ],
+      "id": "4d7c45c1-de52-46ec-9439-63dd19f14ce1",
+      "name": "Process Companies Sequentially",
+      "alwaysOutputData": false
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        7472,
+        -656
+      ],
+      "id": "98938c3e-f091-4722-9893-177570500f12",
+      "name": "Merge"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        5904,
+        -160
+      ],
+      "id": "4cc19296-5c47-4322-a2b1-a54ca9ba64be",
+      "name": "No Operation, do nothing"
+    },
+    {
+      "parameters": {
+        "messages": {
+          "message": [
+            {
+              "content": "[Prompt removed from the public copy. The README describes what this step does.]",
+              "role": "system"
+            },
+            {
+              "content": "[Prompt removed from the public copy. The README describes what this step does.]"
+            }
+          ]
+        },
+        "options": {},
+        "requestOptions": {}
+      },
+      "type": "n8n-nodes-base.perplexity",
+      "typeVersion": 1,
+      "position": [
+        -336,
+        -224
+      ],
+      "id": "91ad2ae2-8940-4aab-9f78-bf265ae2adff",
+      "name": "Sector Tag",
+      "credentials": {
+        "perplexityApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Perplexity account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Store Batch Info - Code node\nconst input = $input.first().json;\n\nreturn [{\n  json: {\n    ...input,  // Keep all original data\n    batch_id: input.batch_id || null,\n    has_batch: !!input.batch_id\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1024,
+        -64
+      ],
+      "id": "c5eae344-def0-49a5-952b-d16f709e34ac",
+      "name": "Store Batch Info"
+    },
+    {
+      "parameters": {
+        "jsCode": "const recordId = $('Extract Variables').first().json.id;\n\nreturn {\n  json: {\n    id: recordId,\n    batch_status: \"completed\"\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -576,
+        -416
+      ],
+      "id": "faccd2a2-8a55-466d-ac3d-3825eb7b2b1c",
+      "name": "Prepare Single Trigger"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR-PROJECT-REF.supabase.co/functions/v1/n8n-webhook",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "content-type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-api-key",
+              "value": "YOUR_BACKEND_API_KEY"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -336,
+        -416
+      ],
+      "id": "57173802-5aea-4f17-83a7-5899819c8561",
+      "name": "Save batch status"
+    },
+    {
+      "parameters": {
+        "model": "sonar-deep-research",
+        "messages": {
+          "message": [
+            {
+              "content": "[Prompt removed from the public copy. The README describes what this step does.]",
+              "role": "system"
+            },
+            {
+              "content": "[Prompt removed from the public copy. The README describes what this step does.]"
+            }
+          ]
+        },
+        "options": {},
+        "requestOptions": {}
+      },
+      "type": "n8n-nodes-base.perplexity",
+      "typeVersion": 1,
+      "position": [
+        1600,
+        -48
+      ],
+      "id": "07336dda-72f4-4a11-9100-bece769ce978",
+      "name": "Run regulation assessment",
+      "credentials": {
+        "perplexityApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Perplexity account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Extract Variables": {
+      "main": [
+        [
+          {
+            "node": "Store Batch Info",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GPT: Region Lookup": {
+      "main": [
+        [
+          {
+            "node": "Merge GPT Results",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge GPT Results": {
+      "main": [
+        [
+          {
+            "node": "Process Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Results": {
+      "main": [
+        [
+          {
+            "node": "Fetch Activity Prompts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Activity Prompts": {
+      "main": [
+        [
+          {
+            "node": "Parse Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Final Payload": {
+      "main": [
+        [
+          {
+            "node": "Update Master Table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Extract Variables",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HIC Tag": {
+      "main": [
+        [
+          {
+            "node": "Merge GPT Results",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Activity Tags": {
+      "main": [
+        [
+          {
+            "node": "Build Final Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Prompt": {
+      "main": [
+        [
+          {
+            "node": "Activity Tags",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Master Table": {
+      "main": [
+        [
+          {
+            "node": "Extract activities for physical score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract activities for physical score": {
+      "main": [
+        [
+          {
+            "node": "Load google sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load google sheet": {
+      "main": [
+        [
+          {
+            "node": "Match activities and extract scores",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Match activities and extract scores": {
+      "main": [
+        [
+          {
+            "node": "Calculate column averages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate column averages": {
+      "main": [
+        [
+          {
+            "node": "Format final scores table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format final scores table": {
+      "main": [
+        [
+          {
+            "node": "Prepare scores for database",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save scores to master table": {
+      "main": [
+        [
+          {
+            "node": "Merge all scores",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Extract company data for regulation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare scores for database": {
+      "main": [
+        [
+          {
+            "node": "Save scores to master table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract company data for regulation": {
+      "main": [
+        [
+          {
+            "node": "Run regulation assessment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse regulation results": {
+      "main": [
+        [
+          {
+            "node": "Prepare regulation scores",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare regulation scores": {
+      "main": [
+        [
+          {
+            "node": "Save regulation scores",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract company data for reputation": {
+      "main": [
+        [
+          {
+            "node": "Run reputation assessment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run reputation assessment": {
+      "main": [
+        [
+          {
+            "node": "Parse reputation results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare reputation scores": {
+      "main": [
+        [
+          {
+            "node": "Save reputation scores",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse reputation results": {
+      "main": [
+        [
+          {
+            "node": "Prepare reputation scores",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save regulation scores": {
+      "main": [
+        [
+          {
+            "node": "Merge all scores",
+            "type": "main",
+            "index": 1
+          },
+          {
+            "node": "Extract company data for reputation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save reputation scores": {
+      "main": [
+        [
+          {
+            "node": "Merge all scores",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Merge all scores": {
+      "main": [
+        [
+          {
+            "node": "Calculate transition & composite risk score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate transition & composite risk score": {
+      "main": [
+        [
+          {
+            "node": "Categorize scores L/M/H",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save transition & composite nature risk score": {
+      "main": [
+        [
+          {
+            "node": "Prepare physical risk summary data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare physical risk summary data": {
+      "main": [
+        [
+          {
+            "node": "Physical risk research",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Physical risk research": {
+      "main": [
+        [
+          {
+            "node": "Parse physical research",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse physical research": {
+      "main": [
+        [
+          {
+            "node": "Physical risk write up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Physical risk write up": {
+      "main": [
+        [
+          {
+            "node": "Parse physical summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse physical summary": {
+      "main": [
+        [
+          {
+            "node": "Merge Final Risk Data",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Save physical summary synthesis",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Prepare transition risk summary data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare transition risk summary data": {
+      "main": [
+        [
+          {
+            "node": "Transition risk research",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transition risk research": {
+      "main": [
+        [
+          {
+            "node": "Parse transition research",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transition risk write up": {
+      "main": [
+        [
+          {
+            "node": "Parse transition summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse transition summary": {
+      "main": [
+        [
+          {
+            "node": "Save transition summary synthesis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse transition research": {
+      "main": [
+        [
+          {
+            "node": "Transition risk write up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Final Risk Data": {
+      "main": [
+        [
+          {
+            "node": "Overall Recommendation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save physical summary synthesis": {
+      "main": [
+        []
+      ]
+    },
+    "Save transition summary synthesis": {
+      "main": [
+        [
+          {
+            "node": "Merge Final Risk Data",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Overall Recommendation": {
+      "main": [
+        [
+          {
+            "node": "Parse overall recommendation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Categorize scores L/M/H": {
+      "main": [
+        [
+          {
+            "node": "Save transition & composite nature risk score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse overall recommendation": {
+      "main": [
+        [
+          {
+            "node": "Save overall recommendation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save overall recommendation": {
+      "main": [
+        [
+          {
+            "node": "Check if Further Diligence Needed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check if Further Diligence Needed": {
+      "main": [
+        [
+          {
+            "node": "Prepare Diligence Data",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No Operation, do nothing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Diligence Data": {
+      "main": [
+        [
+          {
+            "node": "Diligence Checklist Research",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Diligence Checklist Research": {
+      "main": [
+        [
+          {
+            "node": "Parse Diligence Research",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Diligence Research": {
+      "main": [
+        [
+          {
+            "node": "Format Diligence Checklist",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Diligence Checklist": {
+      "main": [
+        [
+          {
+            "node": "Parse Checklist Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Checklist Output": {
+      "main": [
+        [
+          {
+            "node": "Save Diligence Checklist",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "API Rate Limit Delay": {
+      "main": [
+        [
+          {
+            "node": "GPT: Region Lookup",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "HIC Tag",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Sector Tag",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Diligence Checklist": {
+      "main": [
+        [
+          {
+            "node": "No Operation, do nothing2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Companies Sequentially": {
+      "main": [
+        [
+          {
+            "node": "Prepare Single Trigger",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "API Rate Limit Delay",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "No Operation, do nothing2": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "No Operation, do nothing": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Process Companies Sequentially",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sector Tag": {
+      "main": [
+        [
+          {
+            "node": "Merge GPT Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Batch Info": {
+      "main": [
+        [
+          {
+            "node": "Process Companies Sequentially",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Single Trigger": {
+      "main": [
+        [
+          {
+            "node": "Save batch status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run regulation assessment": {
+      "main": [
+        [
+          {
+            "node": "Parse regulation results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
